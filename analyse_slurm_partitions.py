@@ -423,17 +423,47 @@ def generate_formatted_profile(user, slurm_conf_path="/etc/slurm/slurm.conf"):
     # Fallback for older Slurm without JSON support
     if not partition_data.get("partitions"):
         if CONFIG["debug"]:
-            print("[WARN] scontrol --json unavailable, building partitions from slurm.conf includes.")
-        partition_data = {"partitions": []}
-        for part_name, nodes_expr in conf_part_nodes.items():
-            partition_data["partitions"].append({
-                "name": part_name,
-                "nodes": {"configured": nodes_expr},
-                "defaults": {},
-                "maximums": {},
-                "flags": {},
-                "qos": {},
-            })
+            print("[WARN] scontrol --json unavailable, attempting plain‑text fallback.")
+        # Try plain‑text scontrol output
+        try:
+            result = subprocess.run(["scontrol", "show", "partition", "-o"], capture_output=True, text=True, check=True)
+            lines = result.stdout.strip().split("\n")
+            partition_data = {"partitions": []}
+            for line in lines:
+                if not line or "PartitionName=" not in line:
+                    continue
+                # Split into key=value tokens
+                tokens = shlex.split(line)
+                kv = {}
+                for tok in tokens:
+                    if "=" in tok:
+                        k, v = tok.split("=", 1)
+                        kv[k.lower()] = v
+                name = kv.get("partitionname")
+                nodes_expr = kv.get("nodes", "")
+                if name:
+                    partition_data["partitions"].append({
+                        "name": name,
+                        "nodes": {"configured": nodes_expr},
+                        "tres": kv.get("tres", ""),
+                        "defaults": {},
+                        "maximums": {},
+                        "flags": {},
+                        "qos": {},
+                    })
+        except Exception:
+            if CONFIG["debug"]:
+                print("[WARN] plain‑text scontrol failed, using slurm.conf includes.")
+            partition_data = {"partitions": []}
+            for part_name, nodes_expr in conf_part_nodes.items():
+                partition_data["partitions"].append({
+                    "name": part_name,
+                    "nodes": {"configured": nodes_expr},
+                    "defaults": {},
+                    "maximums": {},
+                    "flags": {},
+                    "qos": {},
+                })
     if not perms:
         if CONFIG["debug"]:
             print("[WARN] sacctmgr --json unavailable, using empty permissions.")
@@ -539,6 +569,7 @@ def generate_formatted_profile(user, slurm_conf_path="/etc/slurm/slurm.conf"):
             "is_default": part.get("flags", {}).get("default", False),
             "allowed_qos": valid_part_qos,
             "hardware": hw_summary,
+            "tres": part.get("tres", ""),
             "limits": {
                 "max_nodes": max_nodes_str,
                 "max_cpus_per_node": max_cpus_str,
