@@ -449,10 +449,13 @@ def command_submit(args):
     arch_path = Path(args.cluster_json).with_name(Path(args.cluster_json).stem + "_architecture.json")
     if arch_path.exists():
         arch_cluster = load_json(str(arch_path))
-        # Update architecture data in base_cluster without overwriting other fields
+        # Deep merge architecture data into base_cluster without overwriting other fields
         for part_name, part_data in arch_cluster.get("partitions", {}).items():
             if part_name in base_cluster.get("partitions", {}):
-                base_cluster["partitions"][part_name]["architecture"] = part_data.get("architecture", {})
+                existing_arch = base_cluster["partitions"][part_name].setdefault("architecture", {})
+                new_arch = part_data.get("architecture", {})
+                if isinstance(new_arch, dict):
+                    existing_arch.update(new_arch)
 
     cluster = base_cluster
     account = choose_account(cluster, site)
@@ -535,7 +538,21 @@ def command_status(args):
 
 
 def command_collect(args):
-    cluster = load_json(args.cluster_json)
+    # Load base cluster description
+    base_cluster = load_json(args.cluster_json)
+
+    # Merge any existing architecture data from previous runs
+    arch_path = Path(args.cluster_json).with_name(Path(args.cluster_json).stem + "_architecture.json")
+    if arch_path.exists():
+        arch_cluster = load_json(str(arch_path))
+        for part_name, part_data in arch_cluster.get("partitions", {}).items():
+            if part_name in base_cluster.get("partitions", {}):
+                existing_arch = base_cluster["partitions"][part_name].setdefault("architecture", {})
+                new_arch = part_data.get("architecture", {})
+                if isinstance(new_arch, dict):
+                    existing_arch.update(new_arch)
+
+    cluster = base_cluster
     jobs = load_jobs(args.jobs_json)
 
     # Refresh Slurm status before collection.
