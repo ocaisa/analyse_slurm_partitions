@@ -39,6 +39,23 @@ def save_json(path, data):
     temporary.replace(path)
 
 
+def merge_architecture(base_cluster, arch_path):
+    """Deep‑merge architecture dicts from an existing *_architecture.json*.
+
+    If ``arch_path`` exists, loads it and updates ``base_cluster`` in‑place,
+    adding any missing ``"architecture"`` entries for each partition.
+    """
+    if not arch_path.exists():
+        return
+    arch_cluster = load_json(str(arch_path))
+    for part_name, part_data in arch_cluster.get("partitions", {}).items():
+        if part_name in base_cluster.get("partitions", {}):
+            existing_arch = base_cluster["partitions"][part_name].setdefault("architecture", {})
+            new_arch = part_data.get("architecture", {})
+            if isinstance(new_arch, dict):
+                existing_arch.update(new_arch)
+
+
 def read_file(path):
     path = Path(path)
 
@@ -446,16 +463,7 @@ def command_submit(args):
     site = load_site(args.site)
 
     # Merge architecture info from any existing output file
-    arch_path = Path(args.cluster_json).with_name(Path(args.cluster_json).stem + "_architecture.json")
-    if arch_path.exists():
-        arch_cluster = load_json(str(arch_path))
-        # Deep merge architecture data into base_cluster without overwriting other fields
-        for part_name, part_data in arch_cluster.get("partitions", {}).items():
-            if part_name in base_cluster.get("partitions", {}):
-                existing_arch = base_cluster["partitions"][part_name].setdefault("architecture", {})
-                new_arch = part_data.get("architecture", {})
-                if isinstance(new_arch, dict):
-                    existing_arch.update(new_arch)
+    merge_architecture(base_cluster, Path(args.cluster_json).with_name(Path(args.cluster_json).stem + "_architecture.json"))
 
     cluster = base_cluster
     account = choose_account(cluster, site)
@@ -542,15 +550,7 @@ def command_collect(args):
     base_cluster = load_json(args.cluster_json)
 
     # Merge any existing architecture data from previous runs
-    arch_path = Path(args.cluster_json).with_name(Path(args.cluster_json).stem + "_architecture.json")
-    if arch_path.exists():
-        arch_cluster = load_json(str(arch_path))
-        for part_name, part_data in arch_cluster.get("partitions", {}).items():
-            if part_name in base_cluster.get("partitions", {}):
-                existing_arch = base_cluster["partitions"][part_name].setdefault("architecture", {})
-                new_arch = part_data.get("architecture", {})
-                if isinstance(new_arch, dict):
-                    existing_arch.update(new_arch)
+    merge_architecture(base_cluster, Path(args.cluster_json).with_name(Path(args.cluster_json).stem + "_architecture.json"))
 
     cluster = base_cluster
     jobs = load_jobs(args.jobs_json)
