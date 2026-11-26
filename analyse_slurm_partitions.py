@@ -384,7 +384,9 @@ def is_partition_accessible(part, user_accounts, assoc_partitions):
 def generate_formatted_profile(user, slurm_conf_path="/etc/slurm/slurm.conf"):
     partition_data = run_json_command(["scontrol", "show", "partition", "--json"])
     perms = get_user_permissions(user)
+    # Parse main slurm.conf
     node_hw_map, conf_part_nodes = parse_slurm_conf(slurm_conf_path)
+    files_read = [slurm_conf_path]  # track files parsed
     # Process any include directives present in the main conf file
     include_paths = []
     try:
@@ -404,11 +406,13 @@ def generate_formatted_profile(user, slurm_conf_path="/etc/slurm/slurm.conf"):
         if os.path.isfile(inc_path):
             extra_node_hw, extra_part_nodes = parse_slurm_conf(inc_path)
             node_hw_map.update(extra_node_hw)
+            files_read.append(inc_path)
             for part, nodes_expr in extra_part_nodes.items():
                 conf_part_nodes.setdefault(part, nodes_expr)
 
 
     output_schema = {
+        "files_read": files_read,
         "version": 3,
         "user": user,
         "allowed_accounts": perms["accounts"],
