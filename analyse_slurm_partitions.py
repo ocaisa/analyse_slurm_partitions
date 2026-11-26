@@ -7,6 +7,8 @@ import subprocess
 import sys
 
 CONFIG = {"debug": False}
+# Global list to track all config files parsed
+FILES_READ = []
 
 
 def run_json_command(cmd):
@@ -297,7 +299,10 @@ def summarize_partition_hardware(node_names, node_hw_map):
 
 
 def get_user_permissions(user):
-    """Queries sacctmgr to get allowed accounts, QOS names, and QOS limits."""
+    """Queries sacctmgr to get allowed accounts, QOS names, and QOS limits.
+    Falls back to parsable output on older Slurm versions.
+    """
+    # Try JSON output first
     assoc_data = run_json_command(["sacctmgr", "show", "assoc", "where", f"user={user}", "--json"])
     qos_data = run_json_command(["sacctmgr", "show", "qos", "--json"])
 
@@ -305,51 +310,79 @@ def get_user_permissions(user):
     allowed_qos = set()
     assoc_partitions = set()
 
-    for assoc in assoc_data.get("associations", []):
-        acct = assoc.get("account")
-        if acct:
-            allowed_accounts.add(acct)
-        part = assoc.get("partition")
-        if part:
-            assoc_partitions.add(part)
-        for q in assoc.get("qos", []):
-            if q:
-                allowed_qos.add(q)
+    # If JSON assoc data missing, fallback to parsable
+    if not assoc_data.get("associations"):
+        if CONFIG["debug"]:
+            print("[WARN] sacctmgr --json unavailable, using --parsable output for associations.")
+        try:
+            result = subprocess.run(["sacctmgr", "show", "assoc", f"user={user}", "--parsable"], capture_output=True, text=True, check=True)
+            lines = result.stdout.strip().split("\n")
+            # Expect header line first
+            for line in lines[1:]:
+                if not line:
+                    continue
+                cols = line.split("|")
+                # columns: Cluster|Account|User|Partition|...|QOS|...
+                if len(cols) > 3:
+                    acct = cols[1].strip()
+                    part = cols[3].strip()
+                    qos = cols[17].strip() if len(cols) > 17 else ""
+                    if acct:
+                        allowed_accounts.add(acct)
+                    if part:
+                        assoc_partitions.add(part)
+                    if qos:
+                        allowed_qos.update(qos.split(","))
+        except Exception:
+            pass
+    else:
+        for assoc in assoc_data.get("associations", []):
+            acct = assoc.get("account")
+            if acct:
+                allowed_accounts.add(acct)
+            part = assoc.get("partition")
+            if part:
+                assoc_partitions.add(part)
+            for q in assoc.get("qos", []):
+                if q:
+                    allowed_qos.add(q)
 
     if not allowed_qos:
         allowed_qos.add("normal")
 
     qos_limits = {}
-    for q_obj in qos_data.get("qos", []):
-        q_name = q_obj.get("name")
-        if q_name not in allowed_qos:
-            continue
+    # If JSON qos data missing, leave qos_limits empty (no limits information)
+    if qos_data.get("qos"):
+        for q_obj in qos_data.get("qos", []):
+            q_name = q_obj.get("name")
+            if q_name not in allowed_qos:
+                continue
 
-        limits = q_obj.get("limits", {})
-        max_wall_mins = limits.get("max", {}).get("wall_clock", {}).get("per", {}).get("job", {}).get("number", 0)
-        max_jobs = (
-            limits.get("max", {})
-            .get("jobs", {})
-            .get("active_jobs", {})
-            .get("per", {})
-            .get("user", {})
-            .get("number", "UNLIMITED")
-        )
+            limits = q_obj.get("limits", {})
+            max_wall_mins = limits.get("max", {}).get("wall_clock", {}).get("per", {}).get("job", {}).get("number", 0)
+            max_jobs = (
+                limits.get("max", {})
+                .get("jobs", {})
+                .get("active_jobs", {})
+                .get("per", {})
+                .get("user", {})
+                .get("number", "UNLIMITED")
+            )
 
-        tres_list = limits.get("max", {}).get("tres", {}).get("per", {}).get("job", [])
-        tres_limits = {}
-        for t in tres_list:
-            t_type = t.get("type", "")
-            t_name = t.get("name", "")
-            t_count = t.get("count", 0)
-            label = f"{t_type}:{t_name}" if t_name else t_type
-            tres_limits[label] = t_count
+            tres_list = limits.get("max", {}).get("tres", {}).get("per", {}).get("job", [])
+            tres_limits = {}
+            for t in tres_list:
+                t_type = t.get("type", "")
+                t_name = t.get("name", "")
+                t_count = t.get("count", 0)
+                label = f"{t_type}:{t_name}" if t_name else t_type
+                tres_limits[label] = t_count
 
-        qos_limits[q_name] = {
-            "max_time": minutes_to_slurm_time(max_wall_mins),
-            "max_active_jobs": max_jobs if max_jobs else "UNLIMITED",
-            "max_tres_per_job": tres_limits,
-        }
+            qos_limits[q_name] = {
+                "max_time": minutes_to_slurm_time(max_wall_mins),
+                "max_active_jobs": max_jobs if max_jobs else "UNLIMITED",
+                "max_tres_per_job": tres_limits,
+            }
 
     return {
         "accounts": sorted(allowed_accounts),
@@ -387,6 +420,25 @@ def generate_formatted_profile(user, slurm_conf_path="/etc/slurm/slurm.conf"):
     # Parse main slurm.conf
     node_hw_map, conf_part_nodes = parse_slurm_conf(slurm_conf_path)
     files_read = [slurm_conf_path]  # track files parsed
+    # Fallback for older Slurm without JSON support
+    if not partition_data.get("partitions"):
+        if CONFIG["debug"]:
+            print("[WARN] scontrol --json unavailable, building partitions from slurm.conf includes.")
+        partition_data = {"partitions": []}
+        for part_name, nodes_expr in conf_part_nodes.items():
+            partition_data["partitions"].append({
+                "name": part_name,
+                "nodes": {"configured": nodes_expr},
+                "defaults": {},
+                "maximums": {},
+                "flags": {},
+                "qos": {},
+            })
+    if not perms:
+        if CONFIG["debug"]:
+            print("[WARN] sacctmgr --json unavailable, using empty permissions.")
+        perms = {"accounts": [], "qos": {}, "assoc_partitions": set()}
+
     # Process any include directives present in the main conf file
     include_paths = []
     try:
@@ -522,6 +574,10 @@ if __name__ == "__main__":
 
     target_user = args.user or subprocess.run(["whoami"], capture_output=True, text=True).stdout.strip()
     formatted_data = generate_formatted_profile(target_user, slurm_conf_path=args.conf)
+
+    # Print read files
+    if formatted_data.get("files_read"):
+        print("Files read:", formatted_data["files_read"])
 
     with open(output_filename, "w", encoding="utf-8") as f:
         json.dump(formatted_data, f, indent=2)
