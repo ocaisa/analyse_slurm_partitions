@@ -5,6 +5,7 @@
 #SBATCH --qos={{ qos }}
 #SBATCH --nodes={{ nodes }}
 #SBATCH --ntasks=1
+#SBATCH --export=none
 {% if run_gpu %}
 #SBATCH --cpus-per-task=20
 {% else %}
@@ -43,5 +44,3 @@ echo $? > {{ gpu_exitcode }}
 {% endif %}
 
 exit 0
-
-
