@@ -1,0 +1,47 @@
+#!/bin/bash
+#SBATCH --job-name={{ job_name }}
+#SBATCH --partition={{ partition }}
+#SBATCH --account={{ account }}
+#SBATCH --qos={{ qos }}
+#SBATCH --nodes={{ nodes }}
+#SBATCH --ntasks=1
+{% if run_gpu %}
+#SBATCH --cpus-per-task=20
+{% else %}
+#SBATCH --cpus-per-task={{ cpus }}
+{% endif %}
+{% if memory %}
+#SBATCH --mem={{ memory }}
+{% endif %}
+#SBATCH --time={{ time }}
+#SBATCH --output={{ job_dir }}/slurm-%j.out
+#SBATCH --error={{ job_dir }}/slurm-%j.err
+{% if constraint %}
+#SBATCH --constraint={{ constraint }}
+{% endif %}
+
+{% if run_gpu %}
+#SBATCH {{ gpu_directive }}
+{% endif %}
+
+set +e
+
+{{ environment }}
+
+{% if run_cpu %}
+{{ arch_script }} cpupath \
+    > {{ cpu_stdout }} \
+    2> {{ cpu_stderr }}
+echo $? > {{ cpu_exitcode }}
+{% endif %}
+
+{% if run_gpu %}
+{{ arch_script }} accelpath \
+    > {{ gpu_stdout }} \
+    2> {{ gpu_stderr }}
+echo $? > {{ gpu_exitcode }}
+{% endif %}
+
+exit 0
+
+
