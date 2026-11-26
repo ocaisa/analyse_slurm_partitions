@@ -6,9 +6,7 @@ import shlex
 import subprocess
 import sys
 
-CONFIG = {
-    "debug": False
-}
+CONFIG = {"debug": False}
 
 
 def run_json_command(cmd):
@@ -32,12 +30,17 @@ def expand_hostlist(nodelist_str):
     try:
         res = subprocess.run(
             ["scontrol", "show", "hostnames", nodelist_str],
-            capture_output=True, text=True, check=True
+            capture_output=True,
+            text=True,
+            check=True,
         )
         return [n.strip() for n in res.stdout.strip().split("\n") if n.strip()]
     except Exception as e:
         if CONFIG["debug"]:
-            print(f"[DEBUG ERROR] Hostlist expansion failed for '{nodelist_str}': {e}", file=sys.stderr)
+            print(
+                f"[DEBUG ERROR] Hostlist expansion failed for '{nodelist_str}': {e}",
+                file=sys.stderr,
+            )
         return []
 
 
@@ -163,7 +166,7 @@ def parse_slurm_conf(conf_path="/etc/slurm/slurm.conf"):
         "cpus": 0,
         "realmemory": 0,
         "gres": "",
-        "features": ""
+        "features": "",
     }
 
     for line in lines:
@@ -191,29 +194,27 @@ def parse_slurm_conf(conf_path="/etc/slurm/slurm.conf"):
             threads_per_core = int(effective["threadspercore"]) if str(effective["threadspercore"]).isdigit() else 1
             cpus = int(effective["cpus"]) if str(effective["cpus"]).isdigit() else 0
             real_memory = int(effective["realmemory"]) if str(effective["realmemory"]).isdigit() else 0
-            
+
             # Derive missing topology information
             if sockets == 0 and cpus > 0 and cores_per_socket > 0:
                 sockets = max(1, cpus // (cores_per_socket * threads_per_core))
-            
+
             if cores_per_socket > 0 and sockets > 0:
                 cores_per_node = sockets * cores_per_socket
             else:
                 cores_per_node = cpus // threads_per_core if cpus > 0 else 0
-            
+
             if cpus == 0 and cores_per_node > 0:
                 cpus = cores_per_node * threads_per_core
 
             gpus, gpu_type = parse_gres_field(str(effective.get("gres", "")))
 
             # Combine default features and line-specific features
-            raw_feat_list = [current_defaults.get("features", ""), kv.get("features") or kv.get("feature") or ""]
-            features = tuple(sorted({
-                f.strip()
-                for raw in raw_feat_list
-                for f in raw.split(",")
-                if f.strip()
-            }))
+            raw_feat_list = [
+                current_defaults.get("features", ""),
+                kv.get("features") or kv.get("feature") or "",
+            ]
+            features = tuple(sorted({f.strip() for raw in raw_feat_list for f in raw.split(",") if f.strip()}))
 
             hw_spec = {
                 "sockets_per_node": sockets,
@@ -224,7 +225,7 @@ def parse_slurm_conf(conf_path="/etc/slurm/slurm.conf"):
                 "memory_per_node_mib": real_memory,
                 "gpus_per_node": gpus,
                 "gpu_type": gpu_type,
-                "features": list(features)
+                "features": list(features),
             }
 
             for host in expand_hostlist(nodename_expr):
@@ -268,7 +269,7 @@ def summarize_partition_hardware(node_names, node_hw_map):
             hw["slurm_cpus_per_node"],
             hw["memory_per_node_mib"],
             hw["gpus_per_node"],
-            hw["gpu_type"]
+            hw["gpu_type"],
         )
 
         if sig not in groups:
@@ -285,13 +286,13 @@ def summarize_partition_hardware(node_names, node_hw_map):
         grp["profile"]["available_features"] = sorted(grp["profile"]["available_features"])
 
     group_list = sorted(groups.values(), key=lambda g: g["node_count"], reverse=True)
-    is_homogeneous = (len(group_list) == 1 and unmatched_nodes == 0)
+    is_homogeneous = len(group_list) == 1 and unmatched_nodes == 0
 
     return {
         "total_nodes": len(node_names),
         "is_homogeneous": is_homogeneous,
         "unmatched_nodes": unmatched_nodes,
-        "node_groups": group_list
+        "node_groups": group_list,
     }
 
 
@@ -326,7 +327,14 @@ def get_user_permissions(user):
 
         limits = q_obj.get("limits", {})
         max_wall_mins = limits.get("max", {}).get("wall_clock", {}).get("per", {}).get("job", {}).get("number", 0)
-        max_jobs = limits.get("max", {}).get("jobs", {}).get("active_jobs", {}).get("per", {}).get("user", {}).get("number", "UNLIMITED")
+        max_jobs = (
+            limits.get("max", {})
+            .get("jobs", {})
+            .get("active_jobs", {})
+            .get("per", {})
+            .get("user", {})
+            .get("number", "UNLIMITED")
+        )
 
         tres_list = limits.get("max", {}).get("tres", {}).get("per", {}).get("job", [])
         tres_limits = {}
@@ -340,13 +348,13 @@ def get_user_permissions(user):
         qos_limits[q_name] = {
             "max_time": minutes_to_slurm_time(max_wall_mins),
             "max_active_jobs": max_jobs if max_jobs else "UNLIMITED",
-            "max_tres_per_job": tres_limits
+            "max_tres_per_job": tres_limits,
         }
 
     return {
         "accounts": sorted(allowed_accounts),
         "qos": qos_limits,
-        "assoc_partitions": assoc_partitions
+        "assoc_partitions": assoc_partitions,
     }
 
 
@@ -383,7 +391,7 @@ def generate_formatted_profile(user, slurm_conf_path="/etc/slurm/slurm.conf"):
         "user": user,
         "allowed_accounts": perms["accounts"],
         "qos_limits": perms["qos"],
-        "partitions": {}
+        "partitions": {},
     }
 
     for part in partition_data.get("partitions", []):
@@ -430,9 +438,8 @@ def generate_formatted_profile(user, slurm_conf_path="/etc/slurm/slurm.conf"):
 
         # --- LIMITS & EXCLUSIVITY ---
         oversubscribe_flags = maximums.get("oversubscribe", {}).get("flags", [])
-        is_whole_node = (
-            "EXCLUSIVE" in [f.upper() for f in oversubscribe_flags]
-            or part.get("flags", {}).get("exclusive", False)
+        is_whole_node = "EXCLUSIVE" in [f.upper() for f in oversubscribe_flags] or part.get("flags", {}).get(
+            "exclusive", False
         )
 
         max_nodes_block = maximums.get("nodes", {})
@@ -459,12 +466,9 @@ def generate_formatted_profile(user, slurm_conf_path="/etc/slurm/slurm.conf"):
                 "max_cpus_per_node": max_cpus_str,
                 "max_time": minutes_to_slurm_time(max_time_raw),
                 "default_time": minutes_to_slurm_time(default_time_raw),
-                "whole_node_required": is_whole_node
+                "whole_node_required": is_whole_node,
             },
-            "memory_defaults": {
-                "per_core_mib": per_core_mib,
-                "source": mem_source
-            }
+            "memory_defaults": {"per_core_mib": per_core_mib, "source": mem_source},
         }
 
     return output_schema
@@ -474,7 +478,12 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Generate Slurm profile from slurm.conf and sacctmgr.")
     parser.add_argument("user", nargs="?", default=None, help="Target Slurm username.")
     parser.add_argument("-c", "--conf", default="/etc/slurm/slurm.conf", help="Path to slurm.conf.")
-    parser.add_argument("-f", "--force", action="store_true", help="Overwrite existing slurm_profile.json.")
+    parser.add_argument(
+        "-f",
+        "--force",
+        action="store_true",
+        help="Overwrite existing slurm_profile.json.",
+    )
     parser.add_argument("-d", "--debug", action="store_true", help="Print debug trace outputs.")
     args = parser.parse_args()
 

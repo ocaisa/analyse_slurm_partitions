@@ -1,4 +1,3 @@
-
 #!/usr/bin/env python3
 
 import argparse
@@ -14,14 +13,13 @@ import yaml
 from jinja2 import Environment, FileSystemLoader
 
 
-ARCH_SCRIPT = (
-    "/cvmfs/software.eessi.io/versions/2026.06/init/eessi_archdetect.sh"
-)
+ARCH_SCRIPT = "/cvmfs/software.eessi.io/versions/2026.06/init/eessi_archdetect.sh"
 
 
 # ---------------------------------------------------------
 # General utilities
 # ---------------------------------------------------------
+
 
 def now():
     return datetime.now(timezone.utc).isoformat()
@@ -36,9 +34,7 @@ def save_json(path, data):
     path = Path(path)
     temporary = path.with_suffix(path.suffix + ".tmp")
 
-    temporary.write_text(
-        json.dumps(data, indent=2) + "\n"
-    )
+    temporary.write_text(json.dumps(data, indent=2) + "\n")
 
     temporary.replace(path)
 
@@ -76,6 +72,7 @@ def run(command):
 # Configuration
 # ---------------------------------------------------------
 
+
 def load_site(path):
     with open(path) as f:
         return yaml.safe_load(f)
@@ -86,15 +83,10 @@ def choose_account(cluster, site):
 
     if account:
         if account not in cluster["allowed_accounts"]:
-            raise ValueError(
-                f"Account {account} is not allowed"
-            )
+            raise ValueError(f"Account {account} is not allowed")
         return account
 
-    candidates = [
-        a for a in cluster["allowed_accounts"]
-        if a != "default_no_jobs"
-    ]
+    candidates = [a for a in cluster["allowed_accounts"] if a != "default_no_jobs"]
 
     if not candidates:
         raise ValueError("No usable account found")
@@ -106,27 +98,15 @@ def get_options(cluster, site, partition):
     config = cluster["partitions"][partition]
 
     return {
-        "job_name": config.get(
-            "job_name",
-            site.get("job_name", f"archdetect_{partition}")
-        ),
-        "constraint": config.get(
-            "constraint",
-            site.get("constraint")
-        ),
+        "job_name": config.get("job_name", site.get("job_name", f"archdetect_{partition}")),
+        "constraint": config.get("constraint", site.get("constraint")),
         "account": site["account"],
-        "qos": site.get(
-            "qos",
-            config["allowed_qos"][0]
-        ),
+        "qos": site.get("qos", config["allowed_qos"][0]),
         "memory": site.get("memory", "2G"),
         "time": site.get("time", "00:10:00"),
         "cpus": site.get("cpus", 1),
         "nodes": site.get("nodes", 1),
-        "gpu_directive": site.get(
-            "gpu_directive",
-            "--gpus=1"
-        ),
+        "gpu_directive": site.get("gpu_directive", "--gpus=1"),
         "environment": site.get("environment", ""),
     }
 
@@ -135,11 +115,9 @@ def get_options(cluster, site, partition):
 # Hardware and constraint validation
 # ---------------------------------------------------------
 
+
 def has_gpu(config):
-    return any(
-        group["profile"].get("gpus_per_node", 0) > 0
-        for group in config["hardware"]["node_groups"]
-    )
+    return any(group["profile"].get("gpus_per_node", 0) > 0 for group in config["hardware"]["node_groups"])
 
 
 def validate_constraint(config, constraint):
@@ -149,9 +127,7 @@ def validate_constraint(config, constraint):
     features = {
         feature
         for group in config["hardware"]["node_groups"]
-        for feature in group["profile"].get(
-            "available_features", []
-        )
+        for feature in group["profile"].get("available_features", [])
     }
 
     return constraint in features
@@ -161,15 +137,11 @@ def validate_constraint(config, constraint):
 # Architecture inventory
 # ---------------------------------------------------------
 
+
 def detection_missing(architecture, name):
     result = architecture.get(name)
 
-    return not (
-        result
-        and result.get("detected") is True
-        and result.get("exit_code") == 0
-        and result.get("value")
-    )
+    return not (result and result.get("detected") is True and result.get("exit_code") == 0 and result.get("value"))
 
 
 def get_missing(cluster):
@@ -181,9 +153,7 @@ def get_missing(cluster):
         gpu = has_gpu(config)
 
         run_cpu = detection_missing(architecture, "cpu")
-        run_gpu = gpu and detection_missing(
-            architecture, "gpu"
-        )
+        run_gpu = gpu and detection_missing(architecture, "gpu")
 
         if run_cpu or run_gpu:
             missing[partition] = {
@@ -198,6 +168,7 @@ def get_missing(cluster):
 # Job generation
 # ---------------------------------------------------------
 
+
 def generate_job(
     cluster,
     site,
@@ -210,22 +181,14 @@ def generate_job(
 
     options = get_options(cluster, site, partition)
 
-    if not validate_constraint(
-        config,
-        options["constraint"]
-    ):
-        print(
-            f"Skipping {partition}: "
-            f"constraint {options['constraint']} unavailable"
-        )
+    if not validate_constraint(config, options["constraint"]):
+        print(f"Skipping {partition}: " f"constraint {options['constraint']} unavailable")
         return None
 
     gpu_partition = has_gpu(config)
 
     if detection["gpu"] and not gpu_partition:
-        raise ValueError(
-            f"GPU detection requested on CPU-only partition {partition}"
-        )
+        raise ValueError(f"GPU detection requested on CPU-only partition {partition}")
 
     job_dir = output_dir / partition
     job_dir.mkdir(parents=True, exist_ok=True)
@@ -235,23 +198,18 @@ def generate_job(
         "partition": partition,
         "job_dir": str(job_dir),
         "arch_script": shlex.quote(ARCH_SCRIPT),
-
         "run_cpu": detection["cpu"],
         "run_gpu": detection["gpu"],
-
         "cpu_stdout": shlex.quote(str(job_dir / "cpu.stdout")),
         "cpu_stderr": shlex.quote(str(job_dir / "cpu.stderr")),
         "cpu_exitcode": shlex.quote(str(job_dir / "cpu.exitcode")),
-
         "gpu_stdout": shlex.quote(str(job_dir / "gpu.stdout")),
         "gpu_stderr": shlex.quote(str(job_dir / "gpu.stderr")),
         "gpu_exitcode": shlex.quote(str(job_dir / "gpu.exitcode")),
     }
 
     # Render the site-specific template.
-    template = Environment(
-        loader=FileSystemLoader(str(template_dir))
-    ).get_template(site["template"])
+    template = Environment(loader=FileSystemLoader(str(template_dir))).get_template(site["template"])
 
     script = template.render(**context)
 
@@ -270,10 +228,7 @@ def generate_job(
             "cpus": options["cpus"],
             "memory": options["memory"],
             "time": options["time"],
-            "gpu_directive": (
-                options["gpu_directive"]
-                if detection["gpu"] else None
-            ),
+            "gpu_directive": (options["gpu_directive"] if detection["gpu"] else None),
         },
         "script": str(script_path),
         "job_dir": str(job_dir),
@@ -284,6 +239,7 @@ def generate_job(
 # Persistent job database
 # ---------------------------------------------------------
 
+
 def load_jobs(path):
     if not Path(path).exists():
         return {"jobs": {}}
@@ -292,17 +248,16 @@ def load_jobs(path):
 
 
 def submit_job(job, jobs, jobs_path):
-    response = run([
-        "sbatch",
-        "--parsable",
-        job["script"],
-    ])
+    response = run(
+        [
+            "sbatch",
+            "--parsable",
+            job["script"],
+        ]
+    )
 
     if response.returncode != 0:
-        print(
-            f"Submission failed for {job['partition']}: "
-            f"{response.stderr.strip()}"
-        )
+        print(f"Submission failed for {job['partition']}: " f"{response.stderr.strip()}")
         return None
 
     job_id = response.stdout.strip().split(";")[0]
@@ -318,9 +273,7 @@ def submit_job(job, jobs, jobs_path):
     jobs["jobs"][job_id] = record
     save_json(jobs_path, jobs)
 
-    print(
-        f"Submitted {job['partition']}: job {job_id}"
-    )
+    print(f"Submitted {job['partition']}: job {job_id}")
 
     return job_id
 
@@ -329,14 +282,18 @@ def submit_job(job, jobs, jobs_path):
 # Slurm status
 # ---------------------------------------------------------
 
+
 def get_slurm_status(job_id):
-    response = run([
-        "sacct",
-        "-n",
-        "-P",
-        "-j", str(job_id),
-        "--format=JobIDRaw,State,ExitCode",
-    ])
+    response = run(
+        [
+            "sacct",
+            "-n",
+            "-P",
+            "-j",
+            str(job_id),
+            "--format=JobIDRaw,State,ExitCode",
+        ]
+    )
 
     if response.returncode != 0:
         return None
@@ -368,12 +325,16 @@ def update_status(jobs, jobs_path):
 
         else:
             # Check whether it is still in the queue.
-            response = run([
-                "squeue",
-                "-h",
-                "-j", str(job_id),
-                "-o", "%T",
-            ])
+            response = run(
+                [
+                    "squeue",
+                    "-h",
+                    "-j",
+                    str(job_id),
+                    "-o",
+                    "%T",
+                ]
+            )
 
             if response.returncode == 0:
                 state = response.stdout.strip()
@@ -381,10 +342,7 @@ def update_status(jobs, jobs_path):
                 if state:
                     job["status"] = state
 
-        print(
-            f"{job_id}: {job['status']} "
-            f"({job['partition']})"
-        )
+        print(f"{job_id}: {job['status']} " f"({job['partition']})")
 
     save_json(jobs_path, jobs)
 
@@ -393,24 +351,15 @@ def update_status(jobs, jobs_path):
 # Result collection
 # ---------------------------------------------------------
 
+
 def collect_detection(job_dir, name):
-    exit_code = read_exitcode(
-        job_dir / f"{name}.exitcode"
-    )
+    exit_code = read_exitcode(job_dir / f"{name}.exitcode")
 
-    stdout = read_file(
-        job_dir / f"{name}.stdout"
-    )
+    stdout = read_file(job_dir / f"{name}.stdout")
 
-    stderr = read_file(
-        job_dir / f"{name}.stderr"
-    )
+    stderr = read_file(job_dir / f"{name}.stderr")
 
-    detected = (
-        exit_code == 0
-        and stdout is not None
-        and bool(stdout.strip())
-    )
+    detected = exit_code == 0 and stdout is not None and bool(stdout.strip())
 
     return {
         "value": stdout if detected else None,
@@ -426,9 +375,7 @@ def collect_job(job, cluster):
 
     config = cluster["partitions"][partition]
 
-    architecture = config.setdefault(
-        "architecture", {}
-    )
+    architecture = config.setdefault("architecture", {})
 
     job_dir = Path(job["job_dir"])
 
@@ -441,10 +388,7 @@ def collect_job(job, cluster):
         if result["detected"]:
             architecture["cpu"] = result
 
-        print(
-            f"{partition} CPU: "
-            f"{'OK' if result['detected'] else 'FAILED'}"
-        )
+        print(f"{partition} CPU: " f"{'OK' if result['detected'] else 'FAILED'}")
 
     if detection["gpu"]:
         result = collect_detection(job_dir, "gpu")
@@ -452,21 +396,12 @@ def collect_job(job, cluster):
         if result["detected"]:
             architecture["gpu"] = result
 
-        print(
-            f"{partition} GPU: "
-            f"{'OK' if result['detected'] else 'FAILED'}"
-        )
+        print(f"{partition} GPU: " f"{'OK' if result['detected'] else 'FAILED'}")
 
     # Mark collected only when all requested detections succeeded.
-    cpu_ok = (
-        not detection["cpu"]
-        or not detection_missing(architecture, "cpu")
-    )
+    cpu_ok = not detection["cpu"] or not detection_missing(architecture, "cpu")
 
-    gpu_ok = (
-        not detection["gpu"]
-        or not detection_missing(architecture, "gpu")
-    )
+    gpu_ok = not detection["gpu"] or not detection_missing(architecture, "gpu")
 
     job["collected"] = cpu_ok and gpu_ok
     job["collected_at"] = now()
@@ -491,16 +426,10 @@ def collect_all(jobs, cluster, jobs_path):
             "PREEMPTED",
             "BOOT_FAIL",
         }:
-            print(
-                f"Skipping {job_id}: "
-                f"job state is {job.get('status')}"
-            )
+            print(f"Skipping {job_id}: " f"job state is {job.get('status')}")
             continue
 
-        print(
-            f"\nCollecting {job_id} "
-            f"({job['partition']})"
-        )
+        print(f"\nCollecting {job_id} " f"({job['partition']})")
 
         collect_job(job, cluster)
 
@@ -510,6 +439,7 @@ def collect_all(jobs, cluster, jobs_path):
 # ---------------------------------------------------------
 # Commands
 # ---------------------------------------------------------
+
 
 def command_submit(args):
     base_cluster = load_json(args.cluster_json)
@@ -538,43 +468,64 @@ def command_submit(args):
         job["partition"]
         for job in jobs["jobs"].values()
         if not job.get("collected")
-        and job.get("status") not in {
-            "COMPLETED", "FAILED", "CANCELLED",
-            "TIMEOUT", "OUT_OF_MEMORY", "NODE_FAIL",
-            "PREEMPTED", "BOOT_FAIL",
+        and job.get("status")
+        not in {
+            "COMPLETED",
+            "FAILED",
+            "CANCELLED",
+            "TIMEOUT",
+            "OUT_OF_MEMORY",
+            "NODE_FAIL",
+            "PREEMPTED",
+            "BOOT_FAIL",
         }
     }
 
     template_dir = Path(args.site).resolve().parent.parent / "templates"
 
+    original_account = site.get("account")
+    all_accounts = cluster.get("allowed_accounts", [])
     for partition, detection in missing.items():
 
         if partition in active_partitions:
-            print(
-                f"Skipping {partition}: "
-                "an existing job is not yet collected"
-            )
+            print(f"Skipping {partition}: " "an existing job is not yet collected")
             continue
 
         print(f"\nPreparing {partition}")
 
-        job = generate_job(
-            cluster,
-            site,
-            partition,
-            detection,
-            Path(args.output_dir).resolve(),
-            template_dir,
-        )
-
-        if job is None:
-            continue
-
-        if args.dry_run:
-            print(f"Generated: {job['script']}")
-            continue
-
-        submit_job(job, jobs, args.jobs_json)
+        # Try each possible account until submission succeeds
+        submitted = False
+        tried_accounts = []
+        # Ensure current account is first
+        account_list = [site.get("account")] + [a for a in all_accounts if a != site.get("account")]
+        for acct in account_list:
+            if not acct or acct in tried_accounts:
+                continue
+            tried_accounts.append(acct)
+            site["account"] = acct
+            job = generate_job(
+                cluster,
+                site,
+                partition,
+                detection,
+                Path(args.output_dir).resolve(),
+                template_dir,
+            )
+            if job is None:
+                continue
+            if args.dry_run:
+                print(f"Generated (account {acct}): {job['script']}")
+                submitted = True
+                break
+            job_id = submit_job(job, jobs, args.jobs_json)
+            if job_id:
+                submitted = True
+                break
+            # else try next account
+        if not submitted:
+            print(f"Failed to submit {partition} with all accounts.")
+            # Restore original account for subsequent partitions
+            site["account"] = original_account
 
 
 def command_status(args):
@@ -607,9 +558,7 @@ def command_collect(args):
 
 
 def main():
-    parser = argparse.ArgumentParser(
-        description="EESSI architecture detection across Slurm partitions"
-    )
+    parser = argparse.ArgumentParser(description="EESSI architecture detection across Slurm partitions")
 
     subparsers = parser.add_subparsers(
         dest="command",
