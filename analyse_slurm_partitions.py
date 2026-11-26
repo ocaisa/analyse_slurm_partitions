@@ -385,6 +385,28 @@ def generate_formatted_profile(user, slurm_conf_path="/etc/slurm/slurm.conf"):
     partition_data = run_json_command(["scontrol", "show", "partition", "--json"])
     perms = get_user_permissions(user)
     node_hw_map, conf_part_nodes = parse_slurm_conf(slurm_conf_path)
+    # Process any include directives present in the main conf file
+    include_paths = []
+    try:
+        with open(slurm_conf_path, "r", encoding="utf-8", errors="replace") as f:
+            for line in f:
+                line = line.split("#", 1)[0].strip()
+                if not line:
+                    continue
+                if line.lower().startswith("include "):
+                    inc_path = line.split(None, 1)[1].strip().strip('"').strip("'")
+                    if not os.path.isabs(inc_path):
+                        inc_path = os.path.join(os.path.dirname(slurm_conf_path), inc_path)
+                    include_paths.append(inc_path)
+    except Exception:
+        pass
+    for inc_path in include_paths:
+        if os.path.isfile(inc_path):
+            extra_node_hw, extra_part_nodes = parse_slurm_conf(inc_path)
+            node_hw_map.update(extra_node_hw)
+            for part, nodes_expr in extra_part_nodes.items():
+                conf_part_nodes.setdefault(part, nodes_expr)
+
 
     output_schema = {
         "version": 3,
