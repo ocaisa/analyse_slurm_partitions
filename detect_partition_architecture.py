@@ -474,7 +474,7 @@ def collect_job(job, cluster):
     return job["collected"]
 
 
-def collect_all(jobs, cluster, jobs_path, cluster_path):
+def collect_all(jobs, cluster, jobs_path):
     for job_id, job in jobs["jobs"].items():
 
         if job.get("collected"):
@@ -504,7 +504,6 @@ def collect_all(jobs, cluster, jobs_path, cluster_path):
 
         collect_job(job, cluster)
 
-        save_json(cluster_path, cluster)
         save_json(jobs_path, jobs)
 
 
@@ -513,9 +512,19 @@ def collect_all(jobs, cluster, jobs_path, cluster_path):
 # ---------------------------------------------------------
 
 def command_submit(args):
-    cluster = load_json(args.cluster_json)
+    base_cluster = load_json(args.cluster_json)
     site = load_site(args.site)
 
+    # Merge architecture info from any existing output file
+    arch_path = Path(args.cluster_json).with_name(Path(args.cluster_json).stem + "_architecture.json")
+    if arch_path.exists():
+        arch_cluster = load_json(str(arch_path))
+        # Update architecture data in base_cluster without overwriting other fields
+        for part_name, part_data in arch_cluster.get("partitions", {}).items():
+            if part_name in base_cluster.get("partitions", {}):
+                base_cluster["partitions"][part_name]["architecture"] = part_data.get("architecture", {})
+
+    cluster = base_cluster
     account = choose_account(cluster, site)
     site["account"] = account
 
@@ -585,8 +594,14 @@ def command_collect(args):
         jobs,
         cluster,
         args.jobs_json,
-        args.cluster_json,
     )
+    # Write updated cluster to a new JSON file without user/account info
+    output_path = Path(args.cluster_json).with_name(Path(args.cluster_json).stem + "_architecture.json")
+    # Create a shallow copy to modify
+    output_cluster = dict(cluster)
+    output_cluster.pop("user", None)
+    output_cluster.pop("allowed_accounts", None)
+    save_json(output_path, output_cluster)
 
     print("\nArchitecture inventory updated.")
 
