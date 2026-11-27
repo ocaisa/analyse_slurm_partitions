@@ -114,11 +114,17 @@ def choose_account(cluster, site):
 def get_options(cluster, site, partition):
     config = cluster["partitions"][partition]
 
+    # Determine QOS, handling missing or empty allowed_qos list
+    if "qos" in site:
+        qos_val = site["qos"]
+    else:
+        allowed = config.get("allowed_qos", [])
+        qos_val = allowed[0] if allowed else None
     return {
         "job_name": config.get("job_name", site.get("job_name", f"archdetect_{partition}")),
         "constraint": config.get("constraint", site.get("constraint")),
         "account": site["account"],
-        "qos": site.get("qos", config["allowed_qos"][0]),
+        "qos": qos_val,
         "memory": site.get("memory", "2G"),
         "time": site.get("time", "00:10:00"),
         "cpus": site.get("cpus", 1),

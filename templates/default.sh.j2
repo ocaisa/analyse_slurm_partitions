@@ -2,7 +2,9 @@
 #SBATCH --job-name={{ job_name }}
 #SBATCH --partition={{ partition }}
 #SBATCH --account={{ account }}
+{% if qos %}
 #SBATCH --qos={{ qos }}
+{% endif %}
 #SBATCH --nodes={{ nodes }}
 #SBATCH --ntasks=1
 #SBATCH --export=none
