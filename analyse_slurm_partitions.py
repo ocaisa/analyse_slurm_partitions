@@ -329,12 +329,12 @@ def get_user_permissions(user):
                 acct = cols[col_index.get('account', 1)].strip() if len(cols) > col_index.get('account', 1) else ''
                 part = cols[col_index.get('partition', 3)].strip() if len(cols) > col_index.get('partition', 3) else ''
                 qos = cols[col_index.get('qos', 17)].strip() if len(cols) > col_index.get('qos', 17) else ''
-                        if acct:
-                            allowed_accounts.add(acct)
-                        if part:
-                            assoc_partitions.add(part)
-                        if qos:
-                            allowed_qos.update(qos.split(","))
+                if acct:
+                    allowed_accounts.add(acct)
+                if part:
+                    assoc_partitions.add(part)
+                if qos:
+                    allowed_qos.update(qos.split(","))
         except Exception:
             pass
     else:
