@@ -1,6 +1,6 @@
 template: default.sh.j2
 
-account: ehpc-dev-2026d04-065-gpu
+# account: ehpc-dev-2026d04-065-gpu
 # qos: normal
 
 job_name: archdetect
@@ -10,12 +10,12 @@ constraint: null
 
 # Slurm directives
 memory: 0
-# time: "00:10:00"
+time: "00:01:00"
 # cpus: 1
 # nodes: 1
 
 # GPU request, when needed
-gpu_directive: "--gres=gpu:1"
+# gpu_directive: "--gres=gpu:1"
 
 # Optional site-specific environment setup
 environment: |
