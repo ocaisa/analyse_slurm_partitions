@@ -308,6 +308,7 @@ def get_user_permissions(user):
 
     allowed_accounts = set()
     allowed_qos = set()
+    # Track allowed QOS names for partitions when JSON output unavailable
     assoc_partitions = set()
 
     # If JSON assoc data missing, fallback to parsable
@@ -318,21 +319,22 @@ def get_user_permissions(user):
             result = subprocess.run(["sacctmgr", "show", "assoc", f"user={user}", "--parsable"], capture_output=True, text=True, check=True)
             lines = result.stdout.strip().split("\n")
             # Expect header line first
+            # Determine column indices from header line for robustness
+            header = lines[0].split("|")
+            col_index = {name.strip().lower(): idx for idx, name in enumerate(header)}
             for line in lines[1:]:
                 if not line:
                     continue
                 cols = line.split("|")
-                # columns: Cluster|Account|User|Partition|...|QOS|...
-                if len(cols) > 3:
-                    acct = cols[1].strip()
-                    part = cols[3].strip()
-                    qos = cols[17].strip() if len(cols) > 17 else ""
-                    if acct:
-                        allowed_accounts.add(acct)
-                    if part:
-                        assoc_partitions.add(part)
-                    if qos:
-                        allowed_qos.update(qos.split(","))
+                acct = cols[col_index.get('account', 1)].strip() if len(cols) > col_index.get('account', 1) else ''
+                part = cols[col_index.get('partition', 3)].strip() if len(cols) > col_index.get('partition', 3) else ''
+                qos = cols[col_index.get('qos', 17)].strip() if len(cols) > col_index.get('qos', 17) else ''
+                        if acct:
+                            allowed_accounts.add(acct)
+                        if part:
+                            assoc_partitions.add(part)
+                        if qos:
+                            allowed_qos.update(qos.split(","))
         except Exception:
             pass
     else:
@@ -384,6 +386,9 @@ def get_user_permissions(user):
                 "max_tres_per_job": tres_limits,
             }
 
+    # Ensure all allowed QOS have an entry, even if limits are unknown
+    for q_name in allowed_qos:
+        qos_limits.setdefault(q_name, {})
     return {
         "accounts": sorted(allowed_accounts),
         "qos": qos_limits,
